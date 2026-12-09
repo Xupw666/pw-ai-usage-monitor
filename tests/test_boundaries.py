@@ -83,7 +83,7 @@ class BoundaryTests(SharedFixture):
 
     def test_health_detects_unfinished_work_and_is_sent_without_transcript(self):
         source = self.root / "source.jsonl"
-        source.write_text(json.dumps({"type": "session_meta", "payload": {"id": "s1"}}) + "\n")
+        source.write_text(json.dumps({"type": "session_meta", "payload": {"id": "s1"}}) + "\n", encoding="utf-8")
         add_source(self.agent, "codex", source); collect(self.agent)
         self.work(stage="begin")
         self.assertEqual(len(coverage(self.agent)["missing_worklogs"]), 1)
@@ -103,9 +103,9 @@ class BoundaryTests(SharedFixture):
     def test_claude_hook_update_preserves_other_hooks(self):
         home = self.root / "user"; path = home / ".claude/settings.json"; path.parent.mkdir(parents=True)
         other = {"hooks": [{"type": "command", "command": "my-existing-check"}]}
-        path.write_text(json.dumps({"hooks": {"Stop": [other]}, "theme": "dark"}))
+        path.write_text(json.dumps({"hooks": {"Stop": [other]}, "theme": "dark"}), encoding="utf-8")
         for _ in range(2): integrate(self.agent, "claude", True, True, home)
-        config = json.loads(path.read_text())
+        config = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(len(config["hooks"]["Stop"]), 2)
         self.assertIn(other, config["hooks"]["Stop"])
         self.assertEqual(config["theme"], "dark")

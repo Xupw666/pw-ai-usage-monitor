@@ -62,7 +62,7 @@ def integrate(store, tool, apply=False, with_rules=False, user_home=None):
         skill_path, rule_path = home / ".gemini/config/skills" / NAME, home / ".gemini/config/rules/pw-ai-usage-monitor.md"
     else:
         raise ValueError("不支持的工具")
-    script = 'import json,subprocess,sys\nfrom pathlib import Path\ncfg=json.loads((Path(__file__).parent/"local-launcher.json").read_text())\nraise SystemExit(subprocess.call(cfg["argv"]+["append","--input","-"]))\n'
+    script = 'import json,subprocess,sys\nfrom pathlib import Path\ncfg=json.loads((Path(__file__).parent/"local-launcher.json").read_text(encoding="utf-8"))\nraise SystemExit(subprocess.call(cfg["argv"]+["append","--input","-"]))\n'
     import subprocess
     args = launcher(store) + ["append", "--input", "-"]
     direct = subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
@@ -72,7 +72,7 @@ def integrate(store, tool, apply=False, with_rules=False, user_home=None):
     if with_rules:
         rule = ("---\ntrigger: always_on\n---\n\n" if tool == "antigravity" else "") + RULE
         if tool == "codex":
-            old = rule_path.read_text() if rule_path.exists() else ""
+            old = rule_path.read_text(encoding="utf-8") if rule_path.exists() else ""
             start, end = "<!-- pw-ai-usage-monitor:start -->", "<!-- pw-ai-usage-monitor:end -->"
             block = start + "\n" + rule + end
             if start in old:
@@ -84,7 +84,7 @@ def integrate(store, tool, apply=False, with_rules=False, user_home=None):
         changes[rule_path] = rule
         if tool in {"claude", "antigravity"}:
             hook_script = ('import json,subprocess,sys\nfrom pathlib import Path\n'
-                           'cfg=json.loads((Path(__file__).parent/"local-launcher.json").read_text())\n'
+                           'cfg=json.loads((Path(__file__).parent/"local-launcher.json").read_text(encoding="utf-8"))\n'
                            'r=subprocess.run(cfg["argv"]+["check-log","--tool",' + repr(tool) + ',"--input","-"],input=sys.stdin.read(),text=True,capture_output=True,timeout=10)\n'
                            'print("{}")\n')
             changes[skill_path / "scripts/check.py"] = hook_script
@@ -95,27 +95,27 @@ def integrate(store, tool, apply=False, with_rules=False, user_home=None):
             hook_command = subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
             if tool == "claude":
                 settings_path = home / ".claude/settings.json"
-                settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+                settings = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
                 hooks = settings.setdefault("hooks", {}).setdefault("Stop", [])
                 owned = {"matcher": "", "hooks": [{"type": "command", "command": hook_command, "timeout": 10}]}
                 hooks[:] = [entry for entry in hooks if not any(NAME in h.get("command", "") and ("check.py" in h.get("command", "") or "check-log" in h.get("command", "")) for h in entry.get("hooks", []))]
                 hooks.append(owned)
             else:
                 settings_path = home / ".gemini/config/hooks.json"
-                settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+                settings = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
                 settings[NAME] = {"Stop": [{"type": "command", "command": hook_command, "timeout": 10}]}
             changes[settings_path] = json.dumps(settings, ensure_ascii=False, indent=2) + "\n"
     # Only deterministic missing-log checks. No prompt hooks or new model call.
     changes[skill_path / "references/rule-preview.md"] = RULE
     previews = []
     for path, new in changes.items():
-        old = path.read_text() if path.exists() else ""
+        old = path.read_text(encoding="utf-8") if path.exists() else ""
         previews.append({"path": str(path), "changed": old != new, "diff": "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), fromfile=str(path), tofile=str(path)))})
     if apply:
         backup = store.root / "integration-backups" / now().replace(":", "-")
         manifest = []
         for path, new in changes.items():
-            if path.exists(): atomic(backup / digest(str(path)), path.read_text())
+            if path.exists(): atomic(backup / digest(str(path)), path.read_text(encoding="utf-8"))
             manifest.append({"path": str(path), "previous": digest(str(path)) if path.exists() else None, "installed_hash": digest(new)})
             atomic(path, new)
         atomic(backup / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))

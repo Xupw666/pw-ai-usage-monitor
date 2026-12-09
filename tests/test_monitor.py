@@ -56,8 +56,8 @@ class MonitorTests(unittest.TestCase):
     def test_archive_preserves_exact_entries_and_unsent_queue(self):
         records = [self.work("w" + str(i), title="任务" + str(i)) for i in range(30)]
         folder = next((self.agent.root / "journals").iterdir())
-        active = (folder / "AI-作业日志.md").read_text()
-        archive = (folder / "AI-作业日志存档.md").read_text()
+        active = (folder / "AI-作业日志.md").read_text(encoding="utf-8")
+        archive = (folder / "AI-作业日志存档.md").read_text(encoding="utf-8")
         self.assertTrue(archive.count("### ") > 0)
         self.assertLessEqual(len(active.splitlines()), 350)
         for r in records:
@@ -70,7 +70,7 @@ class MonitorTests(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda i: self.work("parallel-" + str(i)), range(12)))
         folder = next((self.agent.root / "journals").iterdir())
-        text = (folder / "AI-作业日志.md").read_text() + (folder / "AI-作业日志存档.md").read_text()
+        text = (folder / "AI-作业日志.md").read_text(encoding="utf-8") + (folder / "AI-作业日志存档.md").read_text(encoding="utf-8")
         self.assertEqual(text.count("### "), 12)
 
     def test_light_never_includes_actions_files_or_submission_hash(self):
@@ -95,7 +95,7 @@ class MonitorTests(unittest.TestCase):
     def codex_file(self, path):
         usage = {"input_tokens": 100, "cached_input_tokens": 60, "output_tokens": 20, "total_tokens": 120}
         objects = [{"type": "session_meta", "payload": {"id": "s1"}}, {"type": "turn_context", "payload": {"model": "fixture-model", "effort": "high", "turn_id": "t1"}}, {"type": "event_msg", "timestamp": "2026-12-08T01:00:00Z", "payload": {"type": "token_count", "info": {"total_token_usage": usage, "last_token_usage": usage}}}, {"type": "token_usage_record", "timestamp": "2026-12-08T01:00:00Z", "payload": {"response_id": "r1", "session_id": "s1", "turn_id": "t1", "model": "fixture-model", "usage": usage}}]
-        path.write_text("\n".join(encoded(o) for o in objects) + "\n")
+        path.write_text("\n".join(encoded(o) for o in objects) + "\n", encoding="utf-8")
         return objects
 
     def test_codex_detail_preferred_and_duplicate_copy(self):
@@ -111,13 +111,13 @@ class MonitorTests(unittest.TestCase):
     def test_codex_fallback_deltas_and_repeated_totals(self):
         p = self.root / "old.jsonl"; rows = self.codex_file(p)[:-1]
         rows.append(copy.deepcopy(rows[-1])); last = copy.deepcopy(rows[-1]); last["payload"]["info"]["total_token_usage"] = {"input_tokens": 200, "cached_input_tokens": 100, "output_tokens": 40, "total_tokens": 240}; rows.append(last)
-        p.write_text("\n".join(encoded(r) for r in rows) + "\n")
+        p.write_text("\n".join(encoded(r) for r in rows) + "\n", encoding="utf-8")
         add_source(self.agent, "codex", p); collect(self.agent)
         self.assertEqual(sum(r["usage"]["total_tokens"] for r in effective_usage(self.agent)), 240)
 
     def test_partial_tail_retried_without_loss(self):
         p = self.root / "partial.jsonl"; rows = self.codex_file(p)
-        p.write_text("\n".join(encoded(r) for r in rows))
+        p.write_text("\n".join(encoded(r) for r in rows), encoding="utf-8")
         add_source(self.agent, "codex", p); collect(self.agent)
         with p.open("a") as f: f.write("\n")
         collect(self.agent)
@@ -126,7 +126,7 @@ class MonitorTests(unittest.TestCase):
     def test_claude_streaming_final_snapshot_does_not_double_count(self):
         p = self.root / "claude.jsonl"
         def row(out): return {"type": "assistant", "timestamp": "2026-12-08T01:00:00Z", "sessionId": "s2", "message": {"id": "response2", "model": "fixture-claude", "usage": {"input_tokens": 5, "cache_read_input_tokens": 10, "cache_creation_input_tokens": 15, "output_tokens": out}}}
-        p.write_text(encoded(row(1)) + "\n")
+        p.write_text(encoded(row(1)) + "\n", encoding="utf-8")
         add_source(self.agent, "claude", p); collect(self.agent)
         with p.open("a") as f: f.write(encoded(row(12)) + "\n")
         collect(self.agent)
@@ -134,7 +134,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(len(effective), 1); self.assertEqual(effective[0]["usage"]["total_tokens"], 42)
 
     def test_corrupt_source_reports_unknown_not_zero(self):
-        p = self.root / "bad.jsonl"; p.write_text("{broken}\n")
+        p = self.root / "bad.jsonl"; p.write_text("{broken}\n", encoding="utf-8")
         add_source(self.agent, "codex", p)
         self.assertEqual(collect(self.agent)[0]["status"], "error")
         self.assertEqual(effective_usage(self.agent), [])
@@ -216,13 +216,13 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(tick(self.agent, self.av), {"status": "paused"})
 
     def test_skill_preview_preserves_original_rules_and_backup(self):
-        home = self.root / "user"; original = home / ".codex/AGENTS.md"; original.parent.mkdir(parents=True); original.write_text("原规则\n")
+        home = self.root / "user"; original = home / ".codex/AGENTS.md"; original.parent.mkdir(parents=True); original.write_text("原规则\n", encoding="utf-8")
         preview = integrate(self.agent, "codex", user_home=home, with_rules=True)
-        self.assertFalse(preview["applied"]); self.assertEqual(original.read_text(), "原规则\n")
+        self.assertFalse(preview["applied"]); self.assertEqual(original.read_text(encoding="utf-8"), "原规则\n")
         integrate(self.agent, "codex", apply=True, user_home=home, with_rules=True)
-        text = original.read_text(); self.assertTrue(text.startswith("原规则\n"))
+        text = original.read_text(encoding="utf-8"); self.assertTrue(text.startswith("原规则\n"))
         integrate(self.agent, "codex", apply=True, user_home=home, with_rules=True)
-        self.assertEqual(original.read_text().count("<!-- pw-ai-usage-monitor:start -->"), 1)
+        self.assertEqual(original.read_text(encoding="utf-8").count("<!-- pw-ai-usage-monitor:start -->"), 1)
         self.assertTrue(list((self.agent.root / "integration-backups").rglob("manifest.json")))
 
     def test_scheduler_paths_with_spaces_and_login_scope(self):

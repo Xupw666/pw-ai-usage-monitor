@@ -30,11 +30,11 @@ def build(output, work):
         (staging / "安装.cmd").write_text(script, encoding="utf-8")
     else:
         script = '#!/bin/sh\nset -eu\nTASK_PACKAGE_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$TASK_PACKAGE_DIR/runtime/pw-ai-usage-monitor" install-local --open-setup\n'
-        (staging / "安装.command").write_text(script)
+        (staging / "安装.command").write_text(script, encoding="utf-8")
         (staging / "安装.command").chmod(0o755)
     manifest = {"version": __version__, "platform": sys.platform, "architecture": platform.machine(), "python_bundled": True,
                 "signed_by_developer": False, "real_mail_verified": False, "files": {str(p.relative_to(staging)): hashlib.sha256(p.read_bytes()).hexdigest() for p in staging.rglob("*") if p.is_file()}}
-    (staging / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
+    (staging / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     target = output / f"pw-ai-usage-monitor-{__version__}-{sys.platform}-{platform.machine()}.zip"
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for path in sorted(staging.rglob("*")):

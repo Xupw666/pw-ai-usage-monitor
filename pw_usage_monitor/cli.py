@@ -13,6 +13,8 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 def main(argv=None):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"): stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(prog="pw-ai-usage-monitor")
     p.add_argument("--home", type=Path, default=default_home())
     sub = p.add_subparsers(dest="action", required=True)
