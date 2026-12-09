@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pw-ai-usage-monitor"
+version = "0.1.0"
+description = "Local AI work journals and signed incremental email reports"
+requires-python = ">=3.11"
+dependencies = ["keyring>=25,<26", "tzdata>=2025.2; sys_platform == 'win32'"]
+
+[project.scripts]
+pw-ai-usage-monitor = "pw_usage_monitor.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pw_usage_monitor*"]

@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+*.spec
+*.sqlite3*
+*.db
+enrollment*.json
+local-launcher.json
+.DS_Store
