@@ -19,7 +19,7 @@ def build(output):
     for directory in ("pw_usage_monitor", "tests", "tools"):
         for path in sorted((ROOT / directory).rglob("*.py")):
             if path.is_symlink(): raise ValueError("发布源码不允许符号链接")
-            files[str(path.relative_to(ROOT))] = path.read_bytes()
+            files[path.relative_to(ROOT).as_posix()] = path.read_bytes()
     for tool in ("codex", "claude", "antigravity"):
         files[f"skills/{tool}/pw-ai-usage-monitor/SKILL.md"] = SKILL.encode()
         files[f"skills/{tool}/pw-ai-usage-monitor/references/rule-preview.md"] = RULE.encode()

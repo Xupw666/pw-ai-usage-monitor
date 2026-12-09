@@ -33,12 +33,12 @@ def build(output, work):
         (staging / "安装.command").write_text(script, encoding="utf-8")
         (staging / "安装.command").chmod(0o755)
     manifest = {"version": __version__, "platform": sys.platform, "architecture": platform.machine(), "python_bundled": True,
-                "signed_by_developer": False, "real_mail_verified": False, "files": {str(p.relative_to(staging)): hashlib.sha256(p.read_bytes()).hexdigest() for p in staging.rglob("*") if p.is_file()}}
+                "signed_by_developer": False, "real_mail_verified": False, "files": {p.relative_to(staging).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in staging.rglob("*") if p.is_file()}}
     (staging / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     target = output / f"pw-ai-usage-monitor-{__version__}-{sys.platform}-{platform.machine()}.zip"
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for path in sorted(staging.rglob("*")):
-            if path.is_file(): z.write(path, "pw-ai-usage-monitor/" + str(path.relative_to(staging)))
+            if path.is_file(): z.write(path, "pw-ai-usage-monitor/" + path.relative_to(staging).as_posix())
     return {"path": str(target), "sha256": hashlib.sha256(target.read_bytes()).hexdigest(), "manifest": manifest | {"files": len(manifest["files"])}}
 
 if __name__ == "__main__":
