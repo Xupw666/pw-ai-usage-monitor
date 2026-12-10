@@ -28,7 +28,7 @@
     "tests/test_activity.py": "7b47b9ee952c960796734428bb1e0a3620f19c0199b9e6c13271ff6d39fc0c14",
     "tests/test_boundaries.py": "56101f9fe35a7d6d08a501e2f7b3596cf160bf18be37449f31b695cbf61ad90c",
     "tests/test_folders.py": "7a07d837d32d697ae5c580dfe6b00bdc8d47d4a2dfc94c6d95694addf8817863",
-    "tests/test_monitor.py": "da9e502da0d02c1d3c2b676cb0b967eb01772d2790631bdc24dd9f91cfddf1a0",
+    "tests/test_monitor.py": "396024ef777cdbe656fa9ec5a5427a2f0de39694a63c0ae79c95c2c790c9bd67",
     "tests/test_setup_http.py": "101c499cee5834f8e548945f1698d6d6eb9fd21dcd7272b99764e35c53115d5c",
     "tools/build_native.py": "131a3b8009a087c7711b753a95f3477d576c815541db0e9310ce9b9a5b08eb0f",
     "tools/build_package.py": "9bd0d25461aad73b11c12c50450a65d4b502093685647c5bf89c9f25e6d2ad84",

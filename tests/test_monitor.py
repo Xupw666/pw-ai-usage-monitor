@@ -55,7 +55,9 @@ class MonitorTests(unittest.TestCase):
 
     def test_archive_preserves_exact_entries_and_unsent_queue(self):
         records = [self.work("w" + str(i), title="任务" + str(i)) for i in range(30)]
-        folder = next((self.agent.root / "journals").iterdir())
+        folders = [p for p in (self.agent.root / "journals").iterdir() if p.is_dir()]
+        self.assertEqual(len(folders), 1)
+        folder = folders[0]
         active = (folder / "AI-作业日志.md").read_text(encoding="utf-8")
         archive = (folder / "AI-作业日志存档.md").read_text(encoding="utf-8")
         self.assertTrue(archive.count("### ") > 0)
@@ -69,7 +71,9 @@ class MonitorTests(unittest.TestCase):
     def test_concurrent_writers_export_all_records(self):
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda i: self.work("parallel-" + str(i)), range(12)))
-        folder = next((self.agent.root / "journals").iterdir())
+        folders = [p for p in (self.agent.root / "journals").iterdir() if p.is_dir()]
+        self.assertEqual(len(folders), 1)
+        folder = folders[0]
         text = (folder / "AI-作业日志.md").read_text(encoding="utf-8") + (folder / "AI-作业日志存档.md").read_text(encoding="utf-8")
         self.assertEqual(text.count("### "), 12)
 
