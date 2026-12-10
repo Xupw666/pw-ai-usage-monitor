@@ -18,8 +18,10 @@ def specification(root, platform=None):
     label = "com.pw.ai-usage-monitor." + hashlib.sha256(str(root).encode()).hexdigest()[:12]
     argv = command(root)
     if platform == "darwin":
+        log = Path.home() / "Library/Logs/Pw-Ai Usage Monitor" / (label + ".log")
+        working = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
         config = {"Label": label, "ProgramArguments": argv, "RunAtLoad": True, "StartInterval": 300,
-                  "WorkingDirectory": str(root), "StandardOutPath": str(root / "scheduler.log"), "StandardErrorPath": str(root / "scheduler.log")}
+                  "WorkingDirectory": str(working), "StandardOutPath": str(log), "StandardErrorPath": str(log)}
         return label, plistlib.dumps(config).decode()
     if platform == "win32":
         ns = "http://schemas.microsoft.com/windows/2004/02/mit/task"
@@ -51,15 +53,21 @@ def specification(root, platform=None):
 def install(store):
     root = store.root
     label, content = specification(root)
+    if store.get("record_only", False):
+        if sys.platform == "darwin":
+            cfg = plistlib.loads(content.encode()); cfg["ProgramArguments"][-1] = "record-tick"; content = plistlib.dumps(cfg).decode()
+        else: content = content.replace(" tick</", " record-tick</")
     if sys.platform == "darwin":
         path = Path.home() / "Library/LaunchAgents" / (label + ".plist")
-        if path.exists() and plistlib.loads(path.read_bytes()).get("ProgramArguments") != command(root):
+        if path.exists() and plistlib.loads(path.read_bytes()).get("ProgramArguments") not in (command(root), command(root)[:-1] + ["record-tick"]):
             raise ValueError("同名后台任务属于其他安装，未覆盖")
+        Path(plistlib.loads(content.encode())["StandardOutPath"]).parent.mkdir(parents=True, exist_ok=True)
         atomic(path, content)
         subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{label}"], capture_output=True)
         subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)], check=True, capture_output=True)
     elif sys.platform == "win32":
         path = root / "scheduler.xml"
+        Path(plistlib.loads(content.encode())["StandardOutPath"]).parent.mkdir(parents=True, exist_ok=True)
         atomic(path, content)
         subprocess.run(["schtasks", "/Create", "/TN", label, "/XML", str(path), "/F"], check=True, capture_output=True)
     else:

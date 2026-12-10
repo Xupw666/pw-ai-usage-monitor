@@ -75,6 +75,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS received(id TEXT PRIMARY KEY,hash TEXT NOT NULL,received_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS received_payloads(id TEXT PRIMARY KEY,body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS peers(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS activities(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS activity_scans(path TEXT PRIMARY KEY,fingerprint TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS archive_entries(id TEXT PRIMARY KEY,archived INTEGER NOT NULL DEFAULT 0);
             """)
         self.db.chmod(0o600)
@@ -154,7 +156,7 @@ class Store:
 WORK_FIELDS = {"id", "work_id", "revision_of", "tool", "project", "session_id", "turn_id", "category", "tags", "stage", "title", "goal", "actions", "decisions", "result", "verification", "risks", "blocker", "next_action", "artifacts", "files", "git", "summary"}
 WORK_TEXT = {"title", "goal", "result", "verification", "risks", "blocker", "next_action", "summary", "decisions"}
 
-def write_work(store, raw):
+def write_work(store, raw, *, observed_at=None, provenance="agent_reported", context=None, export=True):
     if not isinstance(raw, dict) or set(raw) - WORK_FIELDS:
         raise ValueError("日志字段无效；时间、设备和Token由程序取得")
     for key in ("tool", "project", "title", "work_id", "id"):
@@ -166,7 +168,19 @@ def write_work(store, raw):
     identifier(raw["id"])
     if raw.get("category", "其他待分类") not in CATEGORIES:
         raise ValueError("使用类别无效")
+    submitted_hash = digest(raw)
+    raw = dict(raw)
     for k in WORK_TEXT:
+        if k in raw and isinstance(raw[k], (list, dict)):
+            # Agents naturally submit parallel risks and distinct software/human
+            # verification as structured text. Preserve it deterministically.
+            def text_tree(value, depth=0):
+                if depth > 3: return False
+                if isinstance(value, str): return True
+                if isinstance(value, list): return len(value) <= 40 and all(text_tree(v, depth+1) for v in value)
+                if isinstance(value, dict): return len(value) <= 40 and all(isinstance(a, str) and text_tree(b, depth+1) for a,b in value.items())
+                return False
+            if text_tree(raw[k]): raw[k] = json.dumps(raw[k], ensure_ascii=False)
         if k in raw and (not isinstance(raw[k], str) or len(raw[k]) > 24000):
             raise ValueError(k + " 必须为不超过24000字符的文字")
     for k in ("tags", "actions", "artifacts", "files"):
@@ -181,7 +195,7 @@ def write_work(store, raw):
         old = c.execute("SELECT body FROM facts WHERE kind='work' AND id=?", (raw["id"],)).fetchone()
         if old:
             old = json.loads(old[0])
-            if old.get("submission_hash") != digest(raw):
+            if old.get("submission_hash") != submitted_hash:
                 raise ValueError("相同记录ID内容冲突")
             body = old
         else:
@@ -189,9 +203,14 @@ def write_work(store, raw):
                 previous = c.execute("SELECT body FROM facts WHERE kind='work' AND id=?", (raw["revision_of"],)).fetchone()
                 if not previous or json.loads(previous[0])["work_id"] != raw["work_id"]:
                     raise ValueError("修订目标不存在或不属于同一事项")
-            body = {**raw, "schema": 1, "device_id": cfg["device_id"], "at": now(), "category": raw.get("category", "其他待分类"), "submission_hash": digest(raw), "provenance": "agent_reported"}
+            association = dict(context or {})
+            if raw["tool"] == "codex" and context is None:
+                from .activity import current_context
+                association = current_context(store, raw.get('session_id'), raw.get('turn_id'))
+            body = {**association, **raw, "schema": 1, "device_id": cfg["device_id"], "at": observed_at or now(), "category": raw.get("category", "其他待分类"), "submission_hash": submitted_hash, "provenance": provenance}
+            if observed_at: body["recovered_at"] = now()
             store.insert("work", body, c=c)
-    export_journals(store)
+    if export: export_journals(store)
     return body
 
 SECRET = re.compile(r"(?i)(\b(?:api[_-]?key|password|passwd|authorization|access[_-]?token|secret)\s*[:=]\s*)[^\s,;]+|\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,})")
@@ -210,6 +229,8 @@ def light(kind, body):
     if kind != "work":
         return scrub(body)
     fields = {"schema", "id", "device_id", "at", "work_id", "revision_of", "tool", "project", "session_id", "turn_id", "category", "tags", "stage", "title", "goal", "summary", "result", "verification", "risks", "blocker", "next_action", "artifacts", "git", "provenance"}
+    from .folders import FIELDS
+    fields.update(FIELDS)
     result = {k: v for k, v in body.items() if k in fields}
     result["projection"] = "light-v1"
     truncated = []
@@ -229,8 +250,10 @@ def markdown(body, lightweight=False):
         return json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else str(v).replace("\r", "").replace("\n", "<br>")
     title = line(data["title"])
     out = [f"### {times['beijing'][:10]}_{title}", f"- 记录ID：{data['id']}", f"- 事项ID：{data['work_id']}", f"- 记录时间：北京时间 {times['beijing']} / 洛杉矶时间 {times['los_angeles']}"]
-    labels = {"device_id": "设备", "tool": "执行工具", "project": "项目", "category": "使用类别", "stage": "阶段", "goal": "目标", "summary": "本轮摘要", "actions": "工作过程", "decisions": "关键判断", "result": "结果", "verification": "验证结果", "risks": "风险", "blocker": "阻碍", "next_action": "下一步", "artifacts": "成果", "files": "相关文件", "git": "版本恢复依据", "revision_of": "修订来源"}
+    labels = {"device_id": "设备", "tool": "执行工具", "project": "项目", "category": "使用类别", "stage": "阶段", "goal": "目标", "summary": "本轮摘要", "actions": "工作过程", "decisions": "关键判断", "result": "结果", "verification": "验证结果", "risks": "风险", "blocker": "阻碍", "next_action": "下一步", "artifacts": "成果", "files": "相关文件", "git": "版本恢复依据", "revision_of": "修订来源", "session_id": "聊天ID", "turn_id": "轮次ID", "provenance": "记录来源", "recovered_at": "补录时间（原始提交时间见记录时间）"}
     out.extend(f"- {label}：{line(data[key])}" for key, label in labels.items() if data.get(key))
+    from .folders import display_fields
+    out.extend(f"- {label}：{line(value)}" for label, value in display_fields(data))
     return "\n".join(out) + "\n\n"
 
 def export_journals(store):
@@ -239,6 +262,9 @@ def export_journals(store):
     with store.connect() as c:
         c.execute("BEGIN IMMEDIATE")
         rows = [json.loads(r[0]) for r in c.execute("SELECT body FROM facts WHERE kind='work' AND local=1 ORDER BY seq")]
+        from .folders import project_record
+        activities = [json.loads(r[0]) for r in c.execute("SELECT body FROM activities")]
+        rows = [project_record(row, activities) for row in rows]
         archived = {r[0] for r in c.execute("SELECT id FROM archive_entries WHERE archived=1")}
         groups = {}
         for body in rows:
@@ -258,4 +284,38 @@ def export_journals(store):
             atomic(folder / "AI-作业日志.md", header + "".join(markdown(r) for r in active))
             atomic(folder / "AI-作业日志存档.md", f"# {project} AI 作业日志存档\n\n" + "".join(markdown(r) for r in archive))
             atomic(folder / "轻量日志.md", header + "".join(markdown(r, True) for r in active))
+        from urllib.parse import quote
+        index = ["# 项目日志索引", "", "详细日志按业务项目归档；轻量版不含完整操作过程。历史事实不覆盖。",
+                 "[按实际项目文件夹查看](01_项目文件夹索引.md)", ""]
+        for project in sorted(groups):
+            folder = digest(project)[:16]
+            index.append(f"- [{project.replace(']', '）')}]({quote(folder)}/AI-作业日志.md) · [轻量版]({folder}/轻量日志.md) · [存档]({folder}/AI-作业日志存档.md)")
+            paths = sorted({r.get('project_folder_path', '') for r in groups[project]})
+            index.append("  - 项目文件夹：" + "；".join(p or '未获取' for p in paths))
+        atomic(store.root / "journals/00_项目日志索引.md", "\n".join(index) + "\n")
+        folder_index = ["# 项目文件夹索引", "",
+                        "项目文件夹取自Codex会话起始目录（session_meta.cwd）；本轮工作目录另取turn_context.cwd，可为临时worktree。业务项目名独立保留。",
+                        "历史记录的目录由匹配轮次显示关联，原始记录及哈希不变；无可靠来源标为未获取。同名文件夹按完整路径区分。",
+                        "本页包含详细记录及尚待补详细记录的用户/协作活动；系统审批不计入。", ""]
+        folders = {}
+        for r in rows:
+            folders.setdefault(r.get('project_folder_path', ''), {'records': [], 'activities': []})['records'].append(r)
+        for a in activities:
+            if a.get('source_kind') != 'system_review':
+                folders.setdefault(a.get('project_folder_path', ''), {'records': [], 'activities': []})['activities'].append(a)
+        from .activity import md
+        for path, group in sorted(folders.items()):
+            sample = (group['records'] + group['activities'])[0]
+            folder_index += ['## ' + md(sample.get('project_folder_name') or '未获取'), '',
+                             '- 完整路径：' + md(path or '未获取'),
+                             f"- 详细记录：{len(group['records'])} 条；可观察活动：{len(group['activities'])} 轮。"]
+            for project in sorted({r['project'] for r in group['records']}):
+                folder = digest(project)[:16]
+                folder_index.append(f"- 业务项目：{md(project)} · [详细]({folder}/AI-作业日志.md) · [轻量]({folder}/轻量日志.md) · [存档]({folder}/AI-作业日志存档.md)")
+            chats = {a['session_id']: a['title'] for a in group['activities']}
+            for sid, title in sorted(chats.items()):
+                folder_index.append(f"- 聊天：[{md(title).replace('[', '［').replace(']', '］')}](../记录查看/聊天记录/{quote(sid)}.md)")
+            folder_index.append('')
+        atomic(store.root / "journals/01_项目文件夹索引.md", "\n".join(folder_index) + "\n")
+        atomic(store.root / "journals/作业记录.jsonl", "".join(encoded(r) + "\n" for r in rows))
         return len(rows)

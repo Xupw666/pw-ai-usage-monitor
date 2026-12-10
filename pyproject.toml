@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pw-ai-usage-monitor"
-version = "0.1.0"
+version = "0.2.1"
 description = "Local AI work journals and signed incremental email reports"
 requires-python = ">=3.11"
 dependencies = ["keyring>=25,<26", "tzdata>=2025.2; sys_platform == 'win32'"]

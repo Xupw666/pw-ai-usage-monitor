@@ -25,6 +25,7 @@ def build(output, work):
     staging = work / "release"; staging.mkdir(exist_ok=True)
     shutil.copytree(bundle, staging / "runtime", dirs_exist_ok=True)
     shutil.copy2(ROOT / "README.md", staging / "README.md")
+    shutil.copy2(ROOT / "INSTALL.md", staging / "INSTALL.md")
     if os.name == "nt":
         script = '@echo off\n"%~dp0runtime\\pw-ai-usage-monitor.exe" install-local --open-setup\npause\n'
         (staging / "安装.cmd").write_text(script, encoding="utf-8")
@@ -33,7 +34,7 @@ def build(output, work):
         (staging / "安装.command").write_text(script, encoding="utf-8")
         (staging / "安装.command").chmod(0o755)
     manifest = {"version": __version__, "platform": sys.platform, "architecture": platform.machine(), "python_bundled": True,
-                "signed_by_developer": False, "real_mail_verified": False, "files": {p.relative_to(staging).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in staging.rglob("*") if p.is_file()}}
+                "signed_by_developer": False, "real_mail_verified": False, "files": {p.relative_to(staging).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in staging.rglob("*") if p.is_file() and p.name != "manifest.json"}}
     (staging / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     target = output / f"pw-ai-usage-monitor-{__version__}-{sys.platform}-{platform.machine()}.zip"
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as z:

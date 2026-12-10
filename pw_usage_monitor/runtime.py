@@ -56,6 +56,7 @@ def change_schedule(store, times):
     return cfg["schedule"]
 
 def tick(store, vault, at=None, *, collect_fn=collect, fetch_fn=fetch_mail, send_fn=send_pending):
+    if store.get("record_only", False): return record_tick(store)
     at = at or datetime.now(timezone.utc)
     result = {"at": at.isoformat(), "collection": [], "queued": 0, "sent": 0, "received": {}, "issues": []}
     with process_lock(store):
@@ -102,8 +103,20 @@ def status(store):
         batches = [dict(r) for r in c.execute("SELECT id,status,attempts,last_attempt,error FROM batches ORDER BY rowid DESC LIMIT 100")]
         counts = {r[0]: r[1] for r in c.execute("SELECT kind,count(*) FROM facts GROUP BY kind")}
     result = {"config": cfg, "mail": store.get("mail"), "peers": peers(store), "last_tick": store.get("last_tick"),
-            "counts": counts, "batches": batches, "coverage": coverage(store), "home": str(store.root)}
+            "counts": counts, "record_only": store.get("record_only", False), "activity": __import__(__package__ + ".activity", fromlist=["overview"]).overview(store), "batches": batches, "coverage": coverage(store), "home": str(store.root)}
     if cfg["role"] == "hub" and (store.root / "local-collector/monitor.sqlite3").exists():
         from .core import Store
         result["local_collector"] = status(Store(store.root / "local-collector"))
     return result
+
+
+def record_tick(store):
+    """Never opens the credential vault or any mail connection."""
+    from .activity import observe, export_activity
+    with process_lock(store):
+        if not store.config()["enabled"]: return {"status": "paused"}
+        result = {"at": now(), "mode": "record_only", "collection": collect(store), "activity": observe(store), "mail_attempted": False}
+        export_activity(store)
+        result["coverage"] = coverage(store)
+        store.set("last_tick", result)
+        return result

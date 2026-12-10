@@ -25,6 +25,8 @@ def main(argv=None):
     q = sub.add_parser("enroll"); q.add_argument("--device-id", required=True); q.add_argument("--email", required=True); q.add_argument("--name", required=True); q.add_argument("--output", type=Path, required=True)
     q = sub.add_parser("enroll-import"); q.add_argument("--input", required=True)
     q = sub.add_parser("mail-config"); q.add_argument("--input", required=True)
+    q = sub.add_parser("record-mode"); q.add_argument("--enabled", choices=["yes", "no"], required=True)
+    q = sub.add_parser("observe-codex"); q.add_argument("--path", type=Path, required=True); q.add_argument("--since", required=True)
     q = sub.add_parser("schedule"); q.add_argument("times", nargs=2)
     q = sub.add_parser("setup"); q.add_argument("--port", type=int, default=18851); q.add_argument("--open-browser", action="store_true")
     q = sub.add_parser("install-local"); q.add_argument("--open-setup", action="store_true")
@@ -33,11 +35,12 @@ def main(argv=None):
     q = sub.add_parser("integrate"); q.add_argument("--tool", required=True, choices=["codex", "claude", "antigravity"]); q.add_argument("--apply", action="store_true"); q.add_argument("--with-rules", action="store_true")
     q = sub.add_parser("check-log"); q.add_argument("--tool", required=True); q.add_argument("--input", default="-"); q.add_argument("--hook", action="store_true")
     q = sub.add_parser("receive-file"); q.add_argument("--input", required=True); q.add_argument("--sender", required=True)
-    for name in ("status", "collect", "tick", "send-now", "receive", "export", "install-scheduler", "remove-scheduler"):
+    for name in ("status", "collect", "tick", "record-tick", "send-now", "receive", "export", "install-scheduler", "remove-scheduler"):
         sub.add_parser(name)
     args = p.parse_args(argv)
     try:
-        store, vault = Store(args.home), Vault(str(args.home.resolve()))
+        store = Store(args.home)
+        vault = Vault(store.get("credential_scope", str(store.root)))
         action = args.action
         if action == "install-local":
             from .install import install_local
@@ -78,6 +81,15 @@ def main(argv=None):
             result = configure_mail(store, vault, read_json(args.input), getpass.getpass("本机邮箱应用专用密码（不回显）："))
             from .runtime import tick
             result = {"configured": True, "test": tick(store, vault)}
+        elif action == "record-mode":
+            store.set("record_only", args.enabled == "yes")
+            result = {"record_only": args.enabled == "yes"}
+        elif action == "observe-codex":
+            from .activity import configure
+            result = configure(store, args.path, args.since)
+        elif action == "record-tick":
+            from .runtime import record_tick
+            result = record_tick(store)
         elif action == "schedule":
             from .runtime import change_schedule
             result = {"beijing_times": change_schedule(store, args.times)}
@@ -86,9 +98,11 @@ def main(argv=None):
             from .runtime import status, tick
             result = {"collect": lambda: collect(store), "status": lambda: status(store), "tick": lambda: tick(store, vault)}[action]()
         elif action == "send-now":
+            if store.get("record_only", False): raise ValueError("当前只记录模式，邮件已暂停")
             from .transport import queue_incremental, send_pending
             result = {"queued": queue_incremental(store, vault, True), "sent": send_pending(store, vault)}
         elif action == "receive":
+            if store.get("record_only", False): raise ValueError("当前只记录模式，邮件已暂停")
             from .transport import fetch_mail, send_pending
             result = fetch_mail(store, vault); result["receipts_sent"] = send_pending(store, vault)
         elif action == "receive-file":

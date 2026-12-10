@@ -1,6 +1,7 @@
 """Read only explicitly selected logs. Never export prompts or tool output."""
 from __future__ import annotations
 import json
+import re
 from pathlib import Path
 from .core import TOOLS, digest, identifier, now, parse_time
 
@@ -45,7 +46,8 @@ def lines(path):
             if not line.endswith(b"\n"):
                 break
             if len(line) > 32 * 1024 * 1024:
-                raise ValueError("单行日志过大")
+                if re.search(rb'"type"\s*:\s*"(?:response_item|compacted)"', line[:240]) or re.search(rb'"type"\s*:\s*"(?:response_item|compacted)"\s*}\s*$', line[-240:]): continue
+                raise ValueError("非响应事件单行日志过大，需核查")
             try:
                 obj = json.loads(line)
             except (ValueError, UnicodeDecodeError) as exc:
@@ -204,6 +206,8 @@ def coverage(store):
     discovered = {(r["body"]["tool"], r["body"].get("session_id")) for r in store.facts("usage")}
     for source in store.config()["sources"]:
         discovered.update((source["tool"], session) for session in store.get("source:" + source["id"], {}).get("sessions", []))
+    excluded = set(store.get('excluded_usage_sessions', []))
+    discovered = {(tool, sid) for tool, sid in discovered if not (tool == 'codex' and sid in excluded)}
     missing = discovered - linked
     with store.connect() as c:
         checks = [json.loads(r[0]) for r in c.execute("SELECT value FROM settings WHERE key LIKE 'log_check:%'")]
@@ -213,7 +217,9 @@ def coverage(store):
         e = row["body"]
         formats.setdefault((e["tool"], e["session_id"]), set()).add(e["accounting"])
     mixed = [{"tool": t, "session_id": s, "status": "部分覆盖：仅计独立请求，累计格式保留待核对"} for (t, s), v in formats.items() if "request" in v and "cumulative_delta" in v]
-    return {"missing_worklogs": [{"tool": t, "session_id": s, "status": "待补"} for t, s in sorted(missing) if s],
+    from .activity import overview
+    activity = overview(store)
+    return {"activity": activity, "missing_worklogs": [{"tool": t, "session_id": s, "status": "待补"} for t, s in sorted(missing) if s],
             "mixed_accounting": mixed,
             "sources": [store.get("source:" + s["id"], {"source_id": s["id"], "status": "not_collected"}) for s in store.config()["sources"]],
             "note": "仅统计已登记来源；无Token记录不代表零用量，未发现会话不代表全量覆盖"}
@@ -231,8 +237,10 @@ def coverage_snapshot(store):
 def effective_usage(store):
     """Each billable request contributes its latest monotonic usage snapshot once."""
     groups = {}
+    excluded = set(store.get("excluded_usage_sessions", []))
     for row in store.facts("usage"):
         e = row["body"]; key = e.get("request_key", e["id"])
+        if e["tool"] == "codex" and e.get("session_id") in excluded: continue
         old = groups.get(key)
         if old is None or (e["usage"].get("total_tokens") or 0) > (old["usage"].get("total_tokens") or 0):
             groups[key] = e

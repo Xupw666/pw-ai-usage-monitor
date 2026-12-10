@@ -14,7 +14,7 @@ from pw_usage_monitor.integration import SKILL, RULE
 def build(output):
     output = Path(output); output.mkdir(parents=True, exist_ok=True)
     files = {}
-    for name in ("README.md", "pyproject.toml", ".gitignore", "requirements-build.txt", ".github/workflows/native.yml"):
+    for name in ("README.md", "INSTALL.md", "pyproject.toml", ".gitignore", "requirements-build.txt", ".github/workflows/native.yml"):
         files[name] = (ROOT / name).read_bytes()
     for directory in ("pw_usage_monitor", "tests", "tools"):
         for path in sorted((ROOT / directory).rglob("*.py")):

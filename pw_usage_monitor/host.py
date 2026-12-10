@@ -7,7 +7,7 @@ def local_collector(store, vault):
     if store.config()["role"] != "hub": raise ValueError("仅汇集主机可以配置本机采集端")
     child = Store(store.root / "local-collector")
     cfg = child.init(store.config()["name"] + " · 本机采集")
-    child_vault = Vault(str(child.root))
+    child_vault = Vault(child.get("credential_scope", str(child.root)))
     if not peer(store, cfg["device_id"]):
         registration = enroll(store, vault, cfg["device_id"], RECIPIENT, cfg["name"])
     else:

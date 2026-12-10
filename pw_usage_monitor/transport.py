@@ -138,8 +138,11 @@ def queue_incremental(store, vault, heartbeat=False):
         chunks, chunk, size = [], [], 0
         if rows or heartbeat:
             chunk = [health]; size = len(encoded(health).encode())
+        excluded = set(store.get("excluded_usage_sessions", [], c))
         for r in rows:
-            item = {"kind": r["kind"], "body": light(r["kind"], json.loads(r["body"]))}
+            body = json.loads(r["body"])
+            if r["kind"] == "usage" and body.get("tool") == "codex" and body.get("session_id") in excluded: continue
+            item = {"kind": r["kind"], "body": light(r["kind"], body)}
             n = len(encoded(item).encode())
             if n > BATCH_BUDGET:
                 raise ValueError("单条轻量记录过大，未推进发送游标")
@@ -257,6 +260,7 @@ def mail_message(store, value):
     return msg
 
 def send_pending(store, vault, *, smtp_factory=smtplib.SMTP_SSL, at=None):
+    if store.get("record_only", False): raise ValueError("当前只记录模式，邮件已暂停")
     at = at or datetime.now(timezone.utc)
     settings = store.get("mail")
     if not settings: raise ValueError("邮箱待配置")
@@ -283,6 +287,7 @@ def send_pending(store, vault, *, smtp_factory=smtplib.SMTP_SSL, at=None):
     return sent
 
 def fetch_mail(store, vault, *, imap_factory=imaplib.IMAP4_SSL):
+    if store.get("record_only", False): raise ValueError("当前只记录模式，邮件已暂停")
     settings = store.get("mail")
     if not settings: raise ValueError("邮箱待配置")
     cfg = store.config(); added, rejected = 0, 0
