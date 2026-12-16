@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from pw_usage_monitor.core import Store, encoded, write_work, light, export_journals, digest
+from pw_usage_monitor.core import Store, encoded, write_work, light, export_legacy_journals as export_journals, digest
 from pw_usage_monitor.activity import configure, observe, entries, export_activity, current_context
 from pw_usage_monitor.folders import context_fields, project_record
 
@@ -41,7 +41,7 @@ class FolderTests(unittest.TestCase):
         self.assertEqual(body['project_folder_name'], '项目甲')
         self.assertEqual(body['project_folder_path'], '/Users/example/项目甲')
         self.assertEqual(body['working_directory'], '/tmp/worktrees/项目甲')
-        observe(self.store); export_activity(self.store)
+        observe(self.store); export_activity(self.store); export_journals(self.store)
         item = entries(self.store)[0]
         self.assertEqual(item['working_directory'], body['working_directory'])
         self.assertEqual(item['project_folder_path'], body['project_folder_path'])
@@ -90,7 +90,7 @@ class FolderTests(unittest.TestCase):
 
     def test_same_basename_different_roots_and_unlogged_activity_are_indexed(self):
         self.session('s1', '/one/同名'); self.session('s2', '/two/同名')
-        observe(self.store); export_activity(self.store)
+        observe(self.store); export_activity(self.store); export_journals(self.store)
         index = (self.store.root / 'journals/01_项目文件夹索引.md').read_text()
         self.assertIn('/one/同名', index); self.assertIn('/two/同名', index)
         self.assertEqual(index.count('## 同名'), 2)

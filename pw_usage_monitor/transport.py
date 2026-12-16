@@ -131,6 +131,10 @@ def queue_incremental(store, vault, heartbeat=False):
     target = targets[0]["device_id"]
     from .collectors import coverage_snapshot
     health = {"kind": "source", "body": coverage_snapshot(store)}
+    from .usage_report import build, portable
+    health['body']['usage_summary'] = portable(build(store))
+    if len(encoded(health).encode()) > min(BATCH_BUDGET, 250_000):
+        raise ValueError('任务用量汇总超过单条附件限额，未推进发送游标')
     with store.connect() as c:
         c.execute("BEGIN IMMEDIATE")
         cursor = store.get("outgoing_seq", 0, c)
@@ -247,14 +251,17 @@ def mail_message(store, value):
     msg["Message-ID"] = f"<{p['id']}@pw-ai-usage.local>"
     msg["X-Pw-Ai-Usage"] = PROTOCOL
     works = [e["body"] for e in p["events"] if e["kind"] == "work"]
+    from .usage_report import summary_markdown
+    usage_text = '\n'.join(summary_markdown(e['body']['usage_summary']) for e in p['events']
+                           if e['kind'] == 'source' and e['body'].get('usage_summary'))
     timestamps = sorted(e["body"]["at"] for e in p["events"])
     interval = f"本批记录范围：{timestamps[0]} 至 {timestamps[-1]}" if timestamps else "注册、回执或运行心跳，无新增记录"
-    msg.set_content(f"Pw-Ai Usage Monitor\n{interval}\n本批{len(p['events'])}条；是增量区间，不是全天累计。\n" + "".join(markdown(w, True) for w in works))
+    msg.set_content(f"Pw-Ai Usage Monitor\n{interval}\n本批{len(p['events'])}条；是增量区间，不是全天累计。\n" + "".join(markdown(w, True) for w in works) + usage_text)
     msg.add_attachment(encoded(value).encode(), maintype="application", subtype="json", filename="pw-ai-usage.signed.json")
     if p["events"]:
         msg.add_attachment(("\n".join(encoded(e) for e in p["events"]) + "\n").encode(), maintype="application", subtype="x-ndjson", filename="records.jsonl")
-    if works:
-        msg.add_attachment("".join(markdown(w, True) for w in works).encode(), maintype="text", subtype="markdown", filename="worklog-light.md")
+    if works or usage_text:
+        msg.add_attachment("".join(markdown(w, True) for w in works) + usage_text, subtype="markdown", charset="utf-8", filename="worklog-light.md")
     if len(msg.as_bytes()) > MAX_MAIL:
         raise ValueError("完整邮件超限，需缩短单条轻量记录")
     return msg

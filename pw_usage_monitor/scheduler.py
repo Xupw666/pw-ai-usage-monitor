@@ -55,8 +55,14 @@ def install(store):
     label, content = specification(root)
     if store.get("record_only", False):
         if sys.platform == "darwin":
-            cfg = plistlib.loads(content.encode()); cfg["ProgramArguments"][-1] = "record-tick"; content = plistlib.dumps(cfg).decode()
-        else: content = content.replace(" tick</", " record-tick</")
+            cfg = plistlib.loads(content.encode())
+            cfg["ProgramArguments"][-1] = "record-tick"
+            # Include the hour boundary on both Beijing and Los Angeles Macs.
+            # The calendar date itself always comes from Asia/Shanghai.
+            cfg["StartCalendarInterval"] = {"Minute": 0}
+            content = plistlib.dumps(cfg).decode()
+        elif sys.platform == "win32":
+            content = content.replace(" tick</", " record-tick</")
     if sys.platform == "darwin":
         path = Path.home() / "Library/LaunchAgents" / (label + ".plist")
         if path.exists() and plistlib.loads(path.read_bytes()).get("ProgramArguments") not in (command(root), command(root)[:-1] + ["record-tick"]):
@@ -67,7 +73,6 @@ def install(store):
         subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)], check=True, capture_output=True)
     elif sys.platform == "win32":
         path = root / "scheduler.xml"
-        Path(plistlib.loads(content.encode())["StandardOutPath"]).parent.mkdir(parents=True, exist_ok=True)
         atomic(path, content)
         subprocess.run(["schtasks", "/Create", "/TN", label, "/XML", str(path), "/F"], check=True, capture_output=True)
     else:

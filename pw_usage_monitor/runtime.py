@@ -64,6 +64,9 @@ def tick(store, vault, at=None, *, collect_fn=collect, fetch_fn=fetch_mail, send
         if not cfg["enabled"]:
             return {"status": "paused"}
         result["collection"] = collect_fn(store)
+        if cfg["role"] == "collector":
+            from .core import export_journals
+            export_journals(store)
         if not store.get("mail") or not peers(store):
             result["issues"].append("等待本机邮箱授权与设备接入；日志已保留")
         else:
@@ -112,11 +115,15 @@ def status(store):
 
 def record_tick(store):
     """Never opens the credential vault or any mail connection."""
-    from .activity import observe, export_activity
+    from .activity import observe
+    from .core import export_journals
     with process_lock(store):
         if not store.config()["enabled"]: return {"status": "paused"}
         result = {"at": now(), "mode": "record_only", "collection": collect(store), "activity": observe(store), "mail_attempted": False}
-        export_activity(store)
+        # observe() publishes after collection. Roll over even if no observer
+        # is configured or no user applications are open.
+        if not result["activity"].get("enabled"):
+            export_journals(store)
         result["coverage"] = coverage(store)
         store.set("last_tick", result)
         return result

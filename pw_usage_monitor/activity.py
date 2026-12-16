@@ -57,10 +57,11 @@ def current_context(store, session_id=None, turn_id=None):
     cfg = store.get('codex_observer', {})
     if not cfg.get('enabled'): return result
     # Resolve only this caller's known chat; never infer another chat from cwd.
+    candidates = []
     for path in session_files(Path(cfg['home'])):
-        if not path.name.endswith(sid + '.jsonl'): continue
+        if sid not in path.name: continue
         try:
-            project_cwd = None; directories = {}; latest = None
+            project_cwd = None; directories = {}; latest = None; stamp = ''; verified = False
             # Only parse small metadata/lifecycle rows. Long output and private
             # reasoning are neither interpreted nor copied into work records.
             with path.open('rb') as handle:
@@ -73,15 +74,20 @@ def current_context(store, session_id=None, turn_id=None):
                     if not isinstance(p, dict): continue
                     if v.get('type') == 'session_meta':
                         if (p.get('id') or p.get('session_id')) != sid: break
+                        verified = True
                         project_cwd = p.get('cwd')
+                    if not verified: continue
                     if ((v.get('type') == 'event_msg' and p.get('type') == 'task_started') or v.get('type') == 'turn_context') and p.get('turn_id'):
                         latest = p['turn_id']
+                        stamp = v.get('timestamp') or stamp
                         if v.get('type') == 'turn_context': directories[latest] = p.get('cwd')
             chosen = turn_id or latest
-            if chosen: result['turn_id'] = chosen
-            result.update(context_fields(project_cwd, directories.get(chosen)))
+            if verified and (not turn_id or turn_id in directories or turn_id == latest):
+                item = {'session_id': sid, **context_fields(project_cwd, directories.get(chosen))}
+                if chosen: item['turn_id'] = chosen
+                candidates.append((parse_time(stamp).timestamp() if stamp else 0, item))
         except OSError: pass
-        break
+    if candidates: result.update(max(candidates, key=lambda pair: pair[0])[1])
     return result
 
 

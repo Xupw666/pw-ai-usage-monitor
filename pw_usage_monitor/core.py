@@ -257,6 +257,14 @@ def markdown(body, lightweight=False):
     return "\n".join(out) + "\n\n"
 
 def export_journals(store):
+    if store.config()["role"] == "collector":
+        from .daily import export_daily
+        return export_daily(store)
+    return export_legacy_journals(store)
+
+
+def export_legacy_journals(store):
+    """Retained for the existing hub and isolated replays of older exports."""
     # Serialize both rendering and archive membership so concurrent writers cannot
     # replace a newer export with an older snapshot. All facts remain immutable.
     with store.connect() as c:
@@ -265,6 +273,12 @@ def export_journals(store):
         from .folders import project_record
         activities = [json.loads(r[0]) for r in c.execute("SELECT body FROM activities")]
         rows = [project_record(row, activities) for row in rows]
+        from .usage_report import build, record_markdown, export as export_usage
+        usage_report = build(store, c)
+        def rendered(record, lightweight=False):
+            text = markdown(record, lightweight)
+            view = usage_report['records'].get(record['id'])
+            return text + (record_markdown(view, lightweight) if view else '')
         archived = {r[0] for r in c.execute("SELECT id FROM archive_entries WHERE archived=1")}
         groups = {}
         for body in rows:
@@ -273,20 +287,22 @@ def export_journals(store):
             folder = store.root / "journals" / digest(project)[:16]
             active = [r for r in records if r["id"] not in archived]
             header = f"# {project.replace(chr(10), ' ')} AI 作业日志\n\n"
-            length = len(header.splitlines()) + sum(len(markdown(r).splitlines()) for r in active)
+            length = len(header.splitlines()) + sum(len(rendered(r).splitlines()) for r in active)
             if length > 350:
                 while active and length > 100:
                     first = active.pop(0)
                     archived.add(first["id"])
                     c.execute("INSERT OR REPLACE INTO archive_entries VALUES(?,1)", (first["id"],))
-                    length -= len(markdown(first).splitlines())
+                    length -= len(rendered(first).splitlines())
             archive = [r for r in records if r["id"] in archived]
-            atomic(folder / "AI-作业日志.md", header + "".join(markdown(r) for r in active))
+            atomic(folder / "AI-作业日志.md", header + "".join(rendered(r) for r in active))
             atomic(folder / "AI-作业日志存档.md", f"# {project} AI 作业日志存档\n\n" + "".join(markdown(r) for r in archive))
-            atomic(folder / "轻量日志.md", header + "".join(markdown(r, True) for r in active))
+            atomic(folder / "轻量日志.md", header + "".join(rendered(r, True) for r in active))
+        from .date_view import export_dates, DIRECTORY, INDEX
+        export_dates(store, rows, usage_report)
         from urllib.parse import quote
         index = ["# 项目日志索引", "", "详细日志按业务项目归档；轻量版不含完整操作过程。历史事实不覆盖。",
-                 "[按实际项目文件夹查看](01_项目文件夹索引.md)", ""]
+                 f"[按日期查看作业]({DIRECTORY}/{INDEX}) · [按实际项目文件夹查看](01_项目文件夹索引.md) · [任务Token用量](02_任务Token用量.md)", ""]
         for project in sorted(groups):
             folder = digest(project)[:16]
             index.append(f"- [{project.replace(']', '）')}]({quote(folder)}/AI-作业日志.md) · [轻量版]({folder}/轻量日志.md) · [存档]({folder}/AI-作业日志存档.md)")
@@ -317,5 +333,6 @@ def export_journals(store):
                 folder_index.append(f"- 聊天：[{md(title).replace('[', '［').replace(']', '］')}](../记录查看/聊天记录/{quote(sid)}.md)")
             folder_index.append('')
         atomic(store.root / "journals/01_项目文件夹索引.md", "\n".join(folder_index) + "\n")
-        atomic(store.root / "journals/作业记录.jsonl", "".join(encoded(r) + "\n" for r in rows))
+        atomic(store.root / "journals/作业记录.jsonl", "".join(encoded({**r, 'usage_summary': usage_report['records'].get(r['id'])}) + "\n" for r in rows))
+        export_usage(store, usage_report)
         return len(rows)

@@ -73,17 +73,17 @@ def smoke(executable, work):
     assert all(r["project_folder_name"] == "合成项目" and r["project_folder_path"] == folder for r in records)
     assert usage[0]["usage"]["total_tokens"] == 110
     assert usage[0]["usage"]["input_total_tokens"] == 100 and usage[0]["usage"]["cache_read_tokens"] == 60
-    journals = [p for p in (data / "journals").rglob("AI-作业日志.md")]
-    assert len(journals) == 1 and "合成项目" in journals[0].read_text(encoding="utf-8")
-    assert "合成项目" in (data / "journals/01_项目文件夹索引.md").read_text(encoding="utf-8")
-    activity = [json.loads(line) for line in (data / "记录查看/逐轮记录.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert len(activity) == 2
-    assert {r["turn_id"]: r["record_status"] for r in activity} == {"turn-1": "已记录", "turn-2": "待补详细记录"}
+    daily = (data/"作业日志/AI-作业日志.md").read_text(encoding="utf-8")
+    assert "合成项目" in daily and daily.count("- 记录ID：") == 2
+    assert not (data / "journals").exists() and not (data / "记录查看").exists()
+    status = run("status")["activity"]
+    assert status["user_turns"] == 2
+    assert status["status_counts"]["已记录"] == status["status_counts"]["待补详细记录"] == 1
     for tool in ("codex", "claude", "antigravity"):
         preview = run("integrate", "--tool", tool)
         assert preview["applied"] is False and preview["changes"]
     return {"passed": True, "native_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
-            "work_records": len(records), "usage_events": len(usage), "user_turns": len(activity),
+            "work_records": len(records), "usage_events": len(usage), "user_turns": status["user_turns"],
             "idempotent_append": True, "duplicate_collection_added": 0, "project_folder_verified": True,
             "missing_log_detected": True, "mail_attempted": False, "integration_preview_only": True,
             "real_device_scheduler_verified": False, "real_mail_verified": False, "commands": receipts}

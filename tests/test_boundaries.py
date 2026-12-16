@@ -39,7 +39,7 @@ class BoundaryTests(SharedFixture):
             with self.assertRaises(OSError): self.work()
         self.assertEqual(len(self.agent.facts("work")), 1)
         self.work()
-        self.assertTrue(list((self.agent.root / "journals").rglob("AI-作业日志.md")))
+        self.assertTrue((self.agent.root / "作业日志/AI-作业日志.md").is_file())
         self.assertEqual(len(self.agent.facts("work")), 1)
 
     def test_imap_cursor_retry_duplicate_and_uidvalidity_reset(self):
